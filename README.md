@@ -36,12 +36,8 @@ The mod works as soon as it is installed. Use `/bargain` to view or change the s
 | `/bargain trader <vanilla\|pinned>` | Sets `vanillaWanderingTrader`. |
 | `/bargain refresh [villagers\|traders\|<uuid>]` | Applies the current demand rule to existing offers now, instead of at the next restock. |
 
-Commands need operator. With [LuckPerms](https://luckperms.net/) each one can be granted per
-player or group through its `villagerbargains.command.<name>` node, for example:
-
-```
-/lp group mods permission set villagerbargains.command.price true
-```
+Commands need operator. A permissions mod can also grant each one through the permission
+`villagerbargains:command/<name>`, for example `villagerbargains:command/price`.
 
 ## Configuration
 

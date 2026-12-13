@@ -8,7 +8,6 @@
     "EnchantRandomlyFunctionMixin",
     "EnchantWithLevelsFunctionMixin",
     "TradeCostMixin",
-    "provider.LegacyUniformGeneratorMixin",
     "provider.UniformFloatProviderMixin",
     "provider.UniformIntProviderMixin"
   ],

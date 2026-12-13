@@ -5,15 +5,12 @@ import com.mojang.brigadier.builder.LiteralArgumentBuilder;
 import com.villagerbargains.config.PricingMode;
 import com.villagerbargains.config.VillagerBargainsConfig;
 import com.villagerbargains.price.TradeRefresh;
-import me.lucko.fabric.api.permissions.v0.Permissions;
-import net.fabricmc.loader.api.FabricLoader;
 import net.minecraft.commands.CommandSourceStack;
 import net.minecraft.commands.Commands;
 import net.minecraft.commands.arguments.UuidArgument;
 import net.minecraft.network.chat.Component;
 import net.minecraft.server.level.ServerLevel;
-import net.minecraft.server.permissions.Permission;
-import net.minecraft.server.permissions.PermissionLevel;
+import net.minecraft.server.permissions.PermissionProviderCheck;
 import net.minecraft.world.entity.Entity;
 import net.minecraft.world.entity.EntityTypes;
 import net.minecraft.world.entity.npc.villager.AbstractVillager;
@@ -33,29 +30,24 @@ import java.util.function.Supplier;
  * The {@code /bargain} command: shows, sets and reloads every config option without a restart,
  * and applies the current demand rule to existing trades.
  *
- * <p>Each subcommand has its own permission node ({@code villagerbargains.command.<name>}).
- * With a permissions mod such as LuckPerms (through fabric-permissions-api, which LuckPerms
- * ships) those nodes decide; otherwise, and for nodes nobody set, operator level 2 is required.
+ * <p>Operators (level 2) may use every subcommand. Each subcommand also has its own permission
+ * node ({@code villagerbargains:command/<name>}) that a permissions mod can grant (see {@link NodeCheck}).
  */
 public final class BargainCommands {
-    public static final String PERMISSION_PREFIX = "villagerbargains.command.";
     /** Every subcommand, which is also the last part of its permission node. */
     static final List<String> NODES = List.of("reload", "price", "books", "gear", "demand", "trader", "refresh");
-    /** Operators, the same level as {@code /gamerule}. */
-    private static final PermissionLevel DEFAULT_LEVEL = PermissionLevel.byId(2);
-    private static final boolean PERMISSIONS_API = FabricLoader.getInstance().isModLoaded("fabric-permissions-api-v0");
 
     private BargainCommands() {}
 
     public static void register(CommandDispatcher<CommandSourceStack> dispatcher) {
         dispatcher.register(Commands.literal("bargain")
-                .requires(BargainCommands::anyAllowed)
+                .requires(allowed(NODES))
                 .executes(context -> {
                     context.getSource().sendSuccess(() -> Component.literal("Villager Bargains: " + summary()), false);
                     return 1;
                 })
                 .then(Commands.literal("reload")
-                        .requires(source -> allowed(source, "reload"))
+                        .requires(allowed(List.of("reload")))
                         .executes(context -> {
                             VillagerBargainsConfig.load();
                             context.getSource().sendSuccess(() -> Component.literal("Villager Bargains: reloaded config, " + summary()), true);
@@ -67,7 +59,7 @@ public final class BargainCommands {
                 .then(flagSetting("demand", "vanillaDemand", VillagerBargainsConfig::vanillaDemand, VillagerBargainsConfig::setVanillaDemand))
                 .then(flagSetting("trader", "vanillaWanderingTrader", VillagerBargainsConfig::vanillaWanderingTrader, VillagerBargainsConfig::setVanillaWanderingTrader))
                 .then(Commands.literal("refresh")
-                        .requires(source -> allowed(source, "refresh"))
+                        .requires(allowed(List.of("refresh")))
                         .executes(context -> refresh(context.getSource(), entity -> true))
                         .then(Commands.literal("villagers").executes(context -> refresh(context.getSource(), entity -> entity instanceof Villager)))
                         .then(Commands.literal("traders").executes(context -> refresh(context.getSource(),
@@ -109,7 +101,7 @@ public final class BargainCommands {
     private static LiteralArgumentBuilder<CommandSourceStack> setting(
             String name, String key, Supplier<?> get, Map<String, Runnable> choices) {
         LiteralArgumentBuilder<CommandSourceStack> node = Commands.literal(name)
-                .requires(source -> allowed(source, name))
+                .requires(allowed(List.of(name)))
                 .executes(context -> {
                     context.getSource().sendSuccess(() -> Component.literal("Villager Bargains: " + key + " is " + get.get()), false);
                     return 1;
@@ -142,23 +134,8 @@ public final class BargainCommands {
         return setting(name, key, () -> get.getAsBoolean() ? "VANILLA" : "PINNED", choices);
     }
 
-    /**
-     * Whether the source may see {@code /bargain} at all. Checks every node (no short-circuit):
-     * LuckPerms learns a node the first time it is checked, and this runs for every joining
-     * player, so all nodes show up in its web editor even for players who have none of them.
-     */
-    private static boolean anyAllowed(CommandSourceStack source) {
-        boolean any = false;
-        for (String node : NODES) {
-            any |= allowed(source, node);
-        }
-        return any;
-    }
-
-    static boolean allowed(CommandSourceStack source, String node) {
-        // Permissions is only touched when its mod is installed, so the class is never loaded otherwise.
-        return PERMISSIONS_API
-                ? Permissions.check(source, PERMISSION_PREFIX + node, DEFAULT_LEVEL)
-                : source.permissions().hasPermission(new Permission.HasCommandLevel(DEFAULT_LEVEL));
+    /** {@code /bargain} itself shows for anyone allowed at least one subcommand. */
+    private static PermissionProviderCheck<CommandSourceStack> allowed(List<String> nodes) {
+        return Commands.hasPermission(new NodeCheck(nodes));
     }
 }
