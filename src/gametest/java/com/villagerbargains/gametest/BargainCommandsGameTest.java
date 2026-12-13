@@ -3,7 +3,7 @@ package com.villagerbargains.gametest;
 import com.mojang.brigadier.CommandDispatcher;
 import com.mojang.brigadier.exceptions.CommandSyntaxException;
 import com.mojang.brigadier.tree.CommandNode;
-import com.villagerbargains.VillagerBargains;
+import com.villagerbargains.command.BargainCommands;
 import com.villagerbargains.config.PricingMode;
 import com.villagerbargains.config.VillagerBargainsConfig;
 import net.fabricmc.fabric.api.gametest.v1.GameTest;
@@ -12,6 +12,8 @@ import net.minecraft.commands.CommandSourceStack;
 import net.minecraft.core.BlockPos;
 import net.minecraft.core.registries.Registries;
 import net.minecraft.gametest.framework.GameTestHelper;
+import net.minecraft.resources.Identifier;
+import net.minecraft.server.permissions.Permission;
 import net.minecraft.server.permissions.PermissionSet;
 import net.minecraft.world.entity.EntityTypes;
 import net.minecraft.world.entity.npc.villager.AbstractVillager;
@@ -27,7 +29,8 @@ import java.util.List;
  * Runs {@code /bargain} and checks that every subcommand changes only its own option, that
  * {@code reload} re-reads the file, that {@code refresh} applies the demand rule to existing trades
  * without changing them, and who may use the commands: operators yes, players without
- * operator no, and with a permissions mod (see {@link FakeLuckPerms}) each node decides on its own.
+ * operator no, and a permissions mod can grant each node on its own. Settings are changed through
+ * the server's real command tree; permission checks run on a fresh tree built by {@link BargainCommands}.
  * Each test restores the config before it returns (all within one tick), so trade tests running
  * alongside never see the changes.
  */
@@ -189,7 +192,7 @@ public final class BargainCommandsGameTest {
     public void playersWithoutOperatorAreRefused(GameTestHelper helper) {
         CommandSourceStack op = console(helper);
         CommandSourceStack player = op.withPermission(PermissionSet.NO_PERMISSIONS);
-        CommandNode<CommandSourceStack> bargain = dispatcher(helper).getRoot().getChild("bargain");
+        CommandNode<CommandSourceStack> bargain = dispatcher().getRoot().getChild("bargain");
         helper.assertTrue(bargain != null, "/bargain is registered");
 
         helper.assertTrue(bargain.canUse(op), "an operator can see /bargain");
@@ -211,47 +214,25 @@ public final class BargainCommandsGameTest {
     }
 
     /**
-     * With a permissions mod installed, each node is granted or denied on its own, and showing
-     * {@code /bargain} to a player checks every node (that is how LuckPerms learns them).
-     * Runs only where fabric-permissions-api is installed ({@code ./gradlew build}).
+     * A permissions mod grants nodes one by one: a player with only
+     * {@code villagerbargains:command/price} sees {@code /bargain} and may change the price, nothing else.
      */
     @GameTest
-    public void permissionNodesDecideWithLuckPerms(GameTestHelper helper) {
-        if (!FabricLoader.getInstance().isModLoaded("fabric-permissions-api-v0")) {
-            VillagerBargains.LOGGER.info("fabric-permissions-api not installed; skipping the LuckPerms node test");
-            helper.succeed();
-            return;
-        }
-        CommandSourceStack op = console(helper);
-        CommandSourceStack player = op.withPermission(PermissionSet.NO_PERMISSIONS);
-        CommandNode<CommandSourceStack> bargain = dispatcher(helper).getRoot().getChild("bargain");
-        try {
-            FakeLuckPerms.reset();
-            helper.assertTrue(!bargain.canUse(player), "/bargain hidden from a player with no nodes");
-            for (String name : SUBCOMMANDS) {
-                helper.assertTrue(FakeLuckPerms.CHECKED.contains("villagerbargains.command." + name),
-                        "villagerbargains.command." + name + " checked when deciding whether to show /bargain");
-            }
-
-            FakeLuckPerms.NODES.put("villagerbargains.command.price", true);
-            FakeLuckPerms.NODES.put("villagerbargains.command.gear", false);
-            withConfigRestored(() -> {
-                VillagerBargainsConfig.setPricingMode(PricingMode.NORMAL);
-                VillagerBargainsConfig.setBookLevelMode(PricingMode.NORMAL);
-                VillagerBargainsConfig.setGearStrengthMode(PricingMode.NORMAL);
-                // The player has only the price node.
-                runAs(helper, player, "bargain price maximum");
-                assertRefused(helper, player, "bargain books maximum");
-                assertRefused(helper, player, "bargain gear maximum");
-                assertRefused(helper, player, "bargain reload");
-                // The operator is denied only the gear node.
-                assertRefused(helper, op, "bargain gear minimum");
-                runAs(helper, op, "bargain books minimum");
-                assertModes(helper, PricingMode.MAXIMUM, PricingMode.MINIMUM, PricingMode.NORMAL, "after the node checks");
-            });
-        } finally {
-            FakeLuckPerms.reset();
-        }
+    public void permissionNodesGrantSubcommands(GameTestHelper helper) {
+        Permission priceNode = Permission.Atom.create(Identifier.fromNamespaceAndPath("villagerbargains", "command/price"));
+        CommandSourceStack player = console(helper).withPermission(permission -> permission.equals(priceNode));
+        CommandNode<CommandSourceStack> bargain = dispatcher().getRoot().getChild("bargain");
+        helper.assertTrue(bargain.canUse(player), "/bargain shown to a player with one node");
+        withConfigRestored(() -> {
+            VillagerBargainsConfig.setPricingMode(PricingMode.NORMAL);
+            VillagerBargainsConfig.setBookLevelMode(PricingMode.NORMAL);
+            VillagerBargainsConfig.setGearStrengthMode(PricingMode.NORMAL);
+            runAs(helper, player, "bargain price maximum");
+            assertRefused(helper, player, "bargain books maximum");
+            assertRefused(helper, player, "bargain gear maximum");
+            assertRefused(helper, player, "bargain reload");
+            assertModes(helper, PricingMode.MAXIMUM, PricingMode.NORMAL, PricingMode.NORMAL, "after the node checks");
+        });
         helper.succeed();
     }
 
@@ -263,20 +244,24 @@ public final class BargainCommandsGameTest {
 
     private static void assertRefused(GameTestHelper helper, CommandSourceStack source, String command) {
         try {
-            dispatcher(helper).execute(command, source);
+            dispatcher().execute(command, source);
         } catch (CommandSyntaxException expected) {
             return;
         }
         throw helper.assertionException("/%s ran for a source that lacks its permission", command);
     }
 
+    /** Runs the command as the console through the server's real command tree. */
     private static void run(GameTestHelper helper, String command) {
-        runAs(helper, console(helper), command);
+        boolean[] succeeded = {false};
+        CommandSourceStack source = console(helper).withCallback((success, result) -> succeeded[0] = success);
+        helper.getLevel().getServer().getCommands().performPrefixedCommand(source, command);
+        helper.assertTrue(succeeded[0], "/" + command + " succeeded");
     }
 
     private static void runAs(GameTestHelper helper, CommandSourceStack source, String command) {
         try {
-            dispatcher(helper).execute(command, source);
+            dispatcher().execute(command, source);
         } catch (CommandSyntaxException e) {
             throw helper.assertionException("/%s failed: %s", command, e.getMessage());
         }
@@ -286,8 +271,11 @@ public final class BargainCommandsGameTest {
         return helper.getLevel().getServer().createCommandSourceStack();
     }
 
-    private static CommandDispatcher<CommandSourceStack> dispatcher(GameTestHelper helper) {
-        return helper.getLevel().getServer().getCommands().getDispatcher();
+    /** The server keeps no dispatcher in 26.4, so permission tests build the same tree themselves. */
+    private static CommandDispatcher<CommandSourceStack> dispatcher() {
+        CommandDispatcher<CommandSourceStack> dispatcher = new CommandDispatcher<>();
+        BargainCommands.register(dispatcher);
+        return dispatcher;
     }
 
     private static void withConfigRestored(Runnable action) {

@@ -27,7 +27,7 @@ class PricingModeTest {
     void floatMaximumStaysBelowTheExclusiveBound() {
         float max = PricingMode.MAXIMUM.pick(10f, 0f, 35f);
         assertTrue(max < 35f);
-        // 26.2 Trade Rebalance books: floor(11 + uniform[0, 35)) tops out at 45, like vanilla.
+        // floor(11 + uniform[0, 35)) tops out at 45, like vanilla.
         assertEquals(45, (int) Math.floor(11f + max));
         assertEquals(11, (int) Math.floor(11f + PricingMode.MINIMUM.pick(10f, 0f, 35f)));
     }

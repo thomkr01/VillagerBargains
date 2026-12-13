@@ -19,7 +19,7 @@ import org.spongepowered.asm.mixin.injection.At;
  *
  * <p>Vanilla, in {@code EnchantWithLevelsFunction#run}:
  * <pre>{@code
- * int enchantmentCost = this.levels.value().getInt(context);   // 26.2: this.levels.getInt(context)
+ * int enchantmentCost = this.levels.value().getInt(context);
  * ItemStack result = EnchantmentHelper.enchantItem(random, itemStack, enchantmentCost, registryAccess, this.options);
  * if (this.includeAdditionalCostComponent && ... && enchantmentCost > 0) {
  *     result.set(DataComponents.ADDITIONAL_TRADE_COST, enchantmentCost);
