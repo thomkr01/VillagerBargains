@@ -34,7 +34,7 @@ feature/* ← individual features / fixes, branched from develop
   (`@Mixin(targets = "…")`); `VillagerBargainsMixinPlugin` skips a mixin whose target is absent.
   Code shared by all versions must only use vanilla API that exists in all of them.
 * **Every setting has a command.** A new config option gets a `/bargain` subcommand with its
-  own `villagerbargains.command.<name>` node (default operator), and the README tables list it.
+  own `villagerbargains:command/<name>` permission (operators always pass), and the README tables list it.
 * One responsibility per class, a short Javadoc on every class, and each mixin documents the
   vanilla line it hooks.
 

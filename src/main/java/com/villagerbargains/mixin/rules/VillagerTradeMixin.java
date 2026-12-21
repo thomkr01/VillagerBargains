@@ -5,11 +5,11 @@ import com.llamalad7.mixinextras.injector.wrapmethod.WrapMethod;
 import com.llamalad7.mixinextras.injector.wrapoperation.Operation;
 import com.villagerbargains.price.DemandPinnable;
 import com.villagerbargains.price.ThreadScope;
-import com.villagerbargains.price.TradeEntities;
 import com.villagerbargains.price.TradePricing;
 import net.minecraft.world.item.trading.MerchantOffer;
 import net.minecraft.world.item.trading.VillagerTrade;
 import net.minecraft.world.level.storage.loot.LootContext;
+import net.minecraft.world.level.storage.loot.parameters.LootContextParams;
 import org.spongepowered.asm.mixin.Mixin;
 import org.spongepowered.asm.mixin.injection.At;
 
@@ -32,7 +32,7 @@ import org.spongepowered.asm.mixin.injection.At;
 public abstract class VillagerTradeMixin {
     @WrapMethod(method = "getOffer")
     private MerchantOffer villagerbargains$markVanillaTrader(LootContext context, Operation<MerchantOffer> original) {
-        return TradePricing.forTrader(TradeEntities.of(context), () -> original.call(context));
+        return TradePricing.forTrader(context.getOptional(LootContextParams.THIS_ENTITY), () -> original.call(context));
     }
 
     @ModifyReturnValue(method = "getOffer", at = @At("RETURN"))
